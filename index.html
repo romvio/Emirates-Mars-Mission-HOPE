@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="apple-touch-icon" sizes="180x180" href="favicon_io/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon_io/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="favicon_io/favicon-16x16.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta http-equiv="Content-Security-Policy"
+      content="
+        default-src * 'self' data: blob: 'unsafe-inline' 'unsafe-eval';
+        script-src  * 'self' 'unsafe-inline' 'unsafe-eval' blob:;
+        style-src   * 'self' 'unsafe-inline';
+        img-src     * data: blob:;
+        connect-src *;
+      ">
+
+  <link rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css">
+  
+  <title>Emirates Mars Mission Globe</title>
+  <link rel="stylesheet" href="./assets/sidemenu/sidemenu.css">
+  <link rel="stylesheet" href="./assets/loader/loader.css">
+  <link rel="stylesheet" href="./assets/search-bar/search-css.css">
+  <link rel="stylesheet" href="Cesium/Widgets/widgets.css">
+  <link rel="stylesheet" href="./assets/tooltip/tooltip.css">
+  <link rel="preload" href="custom-fonts/CaviarDreams.ttf" as="font" type="font/ttf" crossorigin="anonymous">
+
+  <style>
+    @font-face {
+      font-family: 'MarsFont';
+      src: url('./custom-fonts/Mont-ExtraLightDEMO.otf') format('truetype');
+    }
+
+    html, body, #cesiumContainer {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      font-family: 'MarsFont', sans-serif;
+    }
+
+    #cesiumContainer {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+    }
+    /* Position your clickable image in the top-left, above Cesium */
+    .top-left-button {
+      position: absolute;
+      top: 1rem;   /* you can tweak these offsets */
+      left: 1rem;
+      z-index: 1000;  /* anything above Cesium (Cesium’s default z-index is 0) */
+      max-width: 40vw; /* never exceed 40% of viewport width */
+      height: auto;
+    }
+    .top-left-button img {
+      cursor: pointer;
+      display: block;
+      width: 170px; /* or whatever size your logo is */
+      height: auto;
+    }
+    .some-panel {
+      padding: 1rem;
+      margin: 0 auto;
+      max-width: 90%;
+    }
+    .cesium-selection-wrapper {
+      position: absolute;
+      width: 160px;
+      height: 160px;
+      pointer-events: none;
+      visibility: hidden;
+      opacity: 0;
+      transition: visibility 0s 0.2s, opacity 0.2s ease-in;
+    }
+    .cesium-selection-wrapper-visible {
+      visibility: visible;
+      opacity: 1;
+      transition: opacity 0.2s ease-out;
+    }
+    .cesium-selection-wrapper svg {
+      fill: rgba(255, 255, 255, 0.686);
+      stroke: none;
+    }
+    .cesium-viewer-toolbar {
+      position: absolute !important;
+      bottom: auto !important;
+      left: auto !important;
+      top: 27px !important;
+      right: 70px !important;
+      display: flex !important;
+      flex-direction: row !important;
+      gap: 5px;
+      z-index: 9999;
+    }
+    .cesium-viewer-toolbar,
+    .cesium-selection-wrapper,
+    .cesium-infoBox,
+    .cesium-navigationHelpButton-wrapper {
+      z-index: 1 !important;
+    }
+
+    .sheet {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      height: 50vh;          /* half the screen */
+      max-height: 90vh;
+      background: rgba(0,0,0,0.9);
+      border-top-left-radius: 12px;
+      border-top-right-radius: 12px;
+      overflow: hidden;
+      transform: translateY(100%);
+      transition: transform .3s ease-out, height .2s ease-out;
+      touch-action: none;
+      z-index: 10000;
+    }
+
+    .sheet--visible  { transform: translateY(0); }
+    .sheet--expanded { height: 90vh; }  /* “expanded” state */
+
+    .sheet__handle {
+      touch-action:none;
+      width: 60px;
+      height: 8px;
+      background: rgba(255,255,255,.7);
+      border-radius: 4px;
+      margin: 12px auto;
+      cursor: grab;
+      box-sizing: content-box;
+    }
+    .sheet__handle:active {
+      cursor: grabbing;
+    }
+    #sheetContent {
+      display: flex;          /* now hosts side-by-side children */
+      flex: 1 1 auto;         /* fill the remaining sheet height */
+      padding: 0;             /* children handle their own padding */
+      background: none;       /* let the parent .sheet background show */
+      border-radius: 0;
+      overflow: hidden;       /* clip the static image / scrolling text */
+      height: calc(100% - 20px);  /* subtract whatever space your handle/close button eats */
+    }
+
+    .sheet__img {
+      flex: 0 0 40%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 1rem;
+      height: 100%;      
+    }
+    .sheet__img img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      border-radius: 12px;
+
+    }
+
+    .sheet__text {
+      flex: 1;
+      height: 100%;
+      padding: 1rem;
+      overflow-y: auto;         /* only text scrolls */
+      color: #fff;              /* force white text */
+      line-height: 1.4;
+    }
+
+    #sheetContent::-webkit-scrollbar {
+      width: 8px;
+    }
+    #sheetContent::-webkit-scrollbar-thumb {
+      background-color: rgba(255, 255, 255, 0.4);
+      border-radius: 4px;
+    }
+
+    #closeSheet {
+    position:absolute; top:8px; right:12px;
+      background:none; border:none; color:#fff; font-size:1.5rem; cursor:pointer;
+    }
+    #closeSheet:hover { opacity:.7; }
+    
+    .overlay-dropdown {
+    font-family: 'MarsFont', sans-serif;
+    font-size: 8px;
+    padding: 0.5rem 1rem;
+    background: rgba(0,0,0,0.7);
+    color: white;
+    border: 1px solid white;
+    border-radius: 8px;
+  }
+  </style>
+</head>
+<body>
+  <a href="index.html" class="top-left-button" onclick="showLoader(event, 'index.html')">
+    <img
+      src="assets/CASS+logo+horizontal-white.png"
+      alt="Go back home"
+      style="height:auto; display:block;"
+    />
+  </a>
+  
+  <div id="hoverTooltip" class="hoverTooltip"></div>
+
+  <div id="search-container">
+    <input
+      type="text"
+      id="searchInput"
+      placeholder="Search Mars sites…"
+      autocomplete="off"
+    />
+    <div id="searchResults" class="search-results"></div>
+  </div>
+
+  <div style="position:absolute;bottom:1rem;right:1rem;z-index:999;">
+    <select class="overlay-dropdown" onchange="switchImagery(this.value)">
+      <option value="tiles">Satellite</option>
+      <option value="quadrangles">Quadrangles</option>
+    </select>
+  </div>
+
+  <div style="position: absolute; bottom: 1rem; left: 1rem; z-index: 999;">
+    <select onchange="toggleOverlay(this.value)" class="overlay-dropdown">
+      <option value="">Overlay: None</option>
+      <option value="relief">Relief</option>
+    </select>
+  </div>
+
+  <div id="cesiumContainer"></div>
+  <span onclick="openNav()" class="menu-btn">&#9776;</span>
+
+  <div id="myNav" class="overlay">
+    <a href="javascript:void(0)" class="closebtn" onclick="closeNav()">&times;</a>
+    <div class="overlay-content">
+      <a href="index.html" onclick="showLoader(event, 'index.html')">Home</a>
+      <a href="labeled_map.html"  onclick="showLoader(event, 'labeled_map.html')">Maps</a>    
+      <a href="relief.html"  onclick="showLoader(event, 'relief.html')">Relief</a>
+      <a href="about.html" onclick="showLoader(event, 'about.html')">About</a>
+    </div>
+  </div>
+
+  <div id="loader" class="loader-overlay">
+    <div class="loader"></div>
+  </div>
+
+  <script type="module">
+    import { openNav, closeNav } from './assets/sidemenu/sidemenu.js';
+    window.openNav = openNav;
+    window.closeNav = closeNav;
+  </script>
+  <!-- overlay -->
+  <div id="infoSheet" class="sheet">
+    <div class="sheet__handle" title="drag or click to expand"></div>
+    <button id="closeSheet" aria-label="Close">✕</button>
+    <div id="sheetContent"><!-- JS will inject .sheet__img and .sheet__text here --></div>
+  </div>
+
+
+  <script type="module">
+    import { showLoader } from './assets/loader/loader.js';
+
+    // Make it usable in inline onclick handlers
+    window.showLoader = showLoader;
+  </script>
+
+  <script src="Cesium/Cesium.js"></script>
+  <script type="module">
+    window.CESIUM_BASE_URL = "Cesium/";
+    import { showLoader } from './assets/loader/loader.js';
+    window.showLoader = showLoader;
+    import { marsLabels_2 as marsLabels } from './assets/marsLabels_2.js';
+    Cesium.Ion.defaultAccessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiI3OWY2YTM5OS05MzRhLTRjYjUtOGIzNS04NGFhOWQ5NzkxNzkiLCJpZCI6MzA3MTQzLCJpYXQiOjE3NDg0Mzc2Njh9.-Ht_KaU6h829k1UDY8jwzu2o5KyUO7PTzC-biOQMJHU';
+    const marsEllipsoid = new Cesium.Ellipsoid(3396190.0, 3396190.0, 3396190.0);
+    Cesium.Ellipsoid.WGS84 = marsEllipsoid;
+    let currentBaseMap = "tiles"; 
+        
+    const viewer = window.viewer = new Cesium.Viewer('cesiumContainer', {
+      imageryProvider: false,
+      baseLayerPicker: false,
+      geocoder: false,
+      timeline: false,
+      animation: false,
+      infoBox: false,
+      navigationHelpButton: false,
+      homeButton: false,
+      sceneModePicker: true,
+      fullscreenButton: false,
+      shouldAnimate: true,
+      automaticallyTrackDataSourceClocks: false,
+      globe: new Cesium.Globe(marsEllipsoid),
+      sceneMode: Cesium.SceneMode.SCENE3D
+    });
+    viewer.scene.skyAtmosphere.show = false;  // disables the blue glow
+    viewer.scene.globe.enableLighting = false;  // disables sun-based lighting effects
+    viewer.scene.globe.baseColor = Cesium.Color.BLACK;
+    viewer.scene.fog.enabled = false;                // Distance fog (white fade)
+    viewer._cesiumWidget._creditContainer.style.display = "none";
+    viewer.scene.globe.depthTestAgainstTerrain = false;
+    viewer.resolutionScale = window.devicePixelRatio; 
+    viewer.scene.postProcessStages.fxaa.enabled = false;
+
+    const controller = viewer.scene.screenSpaceCameraController;
+    controller.maximumZoomDistance = 20_000_000.0;
+    controller.minimumZoomDistance = 250_000.0;
+
+    
+    //const testOverlay = new Cesium.SingleTileImageryProvider({
+    //url: 'https://pub-a37b0d1a11e34f5781e5abc040e1eef8.r2.dev/Basemap_seamless-2-ref.png',
+    //rectangle: Cesium.Rectangle.fromDegrees(-180, -90, 180, 90)  // entire planet
+    //});
+    //viewer.imageryLayers.addImageryProvider(testOverlay);
+    
+    const leftMarsTiles = new Cesium.UrlTemplateImageryProvider({
+      url: "https://pub-a37b0d1a11e34f5781e5abc040e1eef8.r2.dev/left-tiles/{z}/{x}/{y}.png",
+      credit: '© EMM / R2',
+      crossOrigin: 'anonymous',
+      tilingScheme: new Cesium.GeographicTilingScheme(),
+      rectangle: Cesium.Rectangle.fromDegrees(-180, -90,   0, 90),
+      maximumLevel: 7
+    });
+    viewer.imageryLayers.addImageryProvider(leftMarsTiles);
+
+    const rightmarsTiles = new Cesium.UrlTemplateImageryProvider({
+      url: 'https://pub-a37b0d1a11e34f5781e5abc040e1eef8.r2.dev/right-tiles/{z}/{x}/{y}.png',
+      credit: '© EMM / R2',
+      crossOrigin: 'anonymous',
+      tilingScheme: new Cesium.GeographicTilingScheme(),
+      rectangle: Cesium.Rectangle.fromDegrees(0, -90, 180, 90),
+      maximumLevel: 7
+    });
+    viewer.imageryLayers.addImageryProvider(rightmarsTiles);
+
+    viewer.selectionIndicator.viewModel.imageUrl = ('assets/selectionicon.svg');
+    viewer.selectionIndicator.viewModel.update();
+    
+    viewer.camera.setView({
+      destination: Cesium.Cartesian3.fromDegrees(
+        -60.0,   // longitude (°E; negative = west)
+        20.0,   // latitude (°N)
+      10000000.0  // altitude in meters (smaller = “zoomed in”)
+      )
+    });
+
+      viewer.camera.flyTo({
+        destination: Cesium.Cartesian3.fromDegrees(-135, 18, 200000),  // Olympus Mons
+        orientation: {
+          heading: Cesium.Math.toRadians(0),
+          roll: 0.0,
+        },
+      });
+    
+    // Enable gentle auto-rotation
+    viewer.clock.shouldAnimate = true;
+    viewer.clock.multiplier = 0.1;
+
+/*------------------LABELS--------------------------------------------------------------*/
+    const labelFonts = {
+      primary:   "bold clamp(16px, 2vw, 32px) MarsFont",
+      secondary: "bold clamp(14px, 1.4vw, 24px) MarsFont",
+      tertiary:  "bold clamp(12px, 1vw, 20px) MarsFont",
+      quadrangle:"clamp(18px, 2.5vw, 36px) MarsFont"
+    };
+    const labelColors ={
+      primary: Cesium.Color.WHITE,
+      secondary: Cesium.Color.WHITE,
+      tertiary:  Cesium.Color.WHITE,
+      quadrangle: Cesium.Color.YELLOW.withAlpha(0.65)
+    }
+    const labelOutlines = {
+      primary:   { color: Cesium.Color.WHITE, width: 0 },
+      secondary: { color: Cesium.Color.WHITE, width: 0 },
+      tertiary:  { color: Cesium.Color.WHITE, width: 0 },
+      quadrangle: { color: Cesium.Color.WHITE, width: 0.3}
+    };
+
+    const NEAR_DIST   = 4.5e6;    // 5 000 km away → full size
+    const FAR_DIST    = 9.0e6;   // 10 000 km away → small size
+    const NEAR_SCALE  = 0.8;    // 100% of your font size
+    const FAR_SCALE   = 0.3;    // 30% of your font size
+    const labelScale = new Cesium.NearFarScalar(
+      NEAR_DIST, NEAR_SCALE,
+      FAR_DIST,  FAR_SCALE
+    );
+
+    const entityMap = {};
+    marsLabels.forEach(site => {
+      const font = labelFonts[site.importance] || labelFonts.secondary;
+      const color = labelColors[site.importance] || Cesium.Color.WHITE;
+      const outlineCfg  = labelOutlines[site.importance] || labelOutlines.secondary;
+
+      
+        // 1) set the distance thresholds:
+        const fadeStart = 4_000_000.0; // fully opaque at ≤2 000 km
+        const fadeEnd   = 7_500_000.0; // fully transparent at ≥4 000 km
+
+        const translucency = site.importance === 'quadrangle'
+          ? undefined
+          : new Cesium.NearFarScalar(
+              fadeStart, 1.0,   // at ≤fadeStart: alpha=1 (fully visible)
+              fadeEnd,   0.0    // at ≥fadeEnd:   alpha=0 (invisible)
+            );
+
+      const ent = viewer.entities.add({
+        id: site.name,
+        name: site.name,
+        position: Cesium.Cartesian3.fromDegrees(site.lon, site.lat,0,marsEllipsoid),
+        label: {
+          text: site.name,
+          font: font,
+          fillColor: color,
+          outlineColor: outlineCfg.color,
+          outlineWidth: outlineCfg.width,
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+          heightReference: Cesium.HeightReference.none,
+          scaleByDistance: labelScale,
+          translucencyByDistance: translucency
+        },
+        properties : {             // ← arbitrary JSON goes here
+          blurb : site.blurb,
+          img   : site.img,
+          isPOI : true,
+          importance: site.importance
+        }
+      });
+      entityMap[site.name] = ent;
+    });
+    // 1) A helper to clamp a value:
+    function clamp(val, min, max) {
+      return Math.max(min, Math.min(max, val));
+    }
+
+    // 2) Compute pixel sizes based on window width (or height),
+    //    then update every label.font accordingly:
+    function updateLabelFonts() {
+      const w = window.innerWidth;
+
+      // tweak these factors & mins/maxs to taste:
+      const fonts = {
+        primary:   `bold ${clamp(Math.round(w * 0.020), 24, 48)}px MarsFont`,
+        secondary: `bold ${clamp(Math.round(w * 0.015), 18, 32)}px MarsFont`,
+        tertiary:  `bold ${clamp(Math.round(w * 0.010), 14, 28)}px MarsFont`,
+        quadrangle:`${clamp(Math.round(w * 0.025), 30, 60)}px MarsFont`,
+      };
+
+      viewer.entities.values.forEach(ent => {
+        const imp = ent.properties?.importance?.getValue();
+        ent.label.font = fonts[imp] || fonts.secondary;
+      });
+    }
+
+    // 3) Call once on load, and again whenever the window resizes:
+    updateLabelFonts();
+    window.addEventListener('resize', updateLabelFonts);
+
+
+
+
+/*-------------------------Equirectangular imagery ------------------------------------------*/
+    const equirect_left = new Cesium.UrlTemplateImageryProvider({
+      url: "https://pub-22a871f3a56343629903bf2e2eae5798.r2.dev/left-tiles/{z}/{x}/{y}.png",
+      credit: '© EMM / R2',
+      crossOrigin: 'anonymous',
+      tilingScheme: new Cesium.GeographicTilingScheme(),
+      rectangle: Cesium.Rectangle.fromDegrees(-180, -90,   0, 90),
+      maximumLevel: 5
+    });
+    const equirect_right = new Cesium.UrlTemplateImageryProvider({
+      url: "https://pub-22a871f3a56343629903bf2e2eae5798.r2.dev/right-tiles/{z}/{x}/{y}.png",
+      credit: '© EMM / R2',
+      crossOrigin: 'anonymous',
+      tilingScheme: new Cesium.GeographicTilingScheme(),
+      rectangle: Cesium.Rectangle.fromDegrees(0, -90, 180, 90),
+      maximumLevel: 5
+    });
+    // Function to switch imagery
+    function switchImagery(type) {
+      const imageryLayer = viewer.imageryLayers;
+      const loader = document.getElementById("loader");
+      // Remove previous imagery
+      for (let i = viewer.imageryLayers.length - 1; i >= 0; i--) {
+        const layer = viewer.imageryLayers.get(i);
+        // UrlTemplateImageryProvider = your tiles/quads
+        if (layer.imageryProvider instanceof Cesium.UrlTemplateImageryProvider) {
+          viewer.imageryLayers.remove(layer);
+        }
+      }
+      // Add imagery based on selection
+      if (type === "tiles") {
+        imageryLayer.addImageryProvider(leftMarsTiles);
+        imageryLayer.addImageryProvider(rightmarsTiles);
+      } else if (type === "quadrangles") {
+        imageryLayer.addImageryProvider(equirect_left);
+        imageryLayer.addImageryProvider(equirect_right);
+      }
+      if (overlayLayer) {
+       viewer.imageryLayers.raiseToTop(overlayLayer);
+      }
+    }
+    window.switchImagery = switchImagery;
+
+/*--------------------------------OVERLAYS------------------------------------------------*/
+    let overlayLayer = null;
+    function toggleOverlay(type) {
+      
+      // Remove previous overlay if any
+      if (overlayLayer) {
+        viewer.imageryLayers.remove(overlayLayer, false); // false = don't destroy the provider
+        overlayLayer = null;
+      }
+      const topIndex = viewer.imageryLayers.length;
+      let overlayUrl;
+
+      if (type === "relief") {
+        overlayUrl = "https://pub-142f2906f8b64d03a6500edf48318af3.r2.dev/relief.png";
+      } else if (type === "temperature") {
+        overlayUrl = "https://pub-a37b0d1a11e34f5781e5abc040e1eef8.r2.dev/mars_july_2021_emm_day_tsurf_coolwarm_transparent.png"; // replace this
+      }
+
+      if (overlayUrl) {
+        overlayLayer = viewer.imageryLayers.addImageryProvider(
+          new Cesium.SingleTileImageryProvider({
+            url: overlayUrl,
+            rectangle: Cesium.Rectangle.fromDegrees(-180, -90, 180, 90),
+            crossOrigin: 'anonymous'
+          }),
+          topIndex
+        );
+        overlayLayer.alpha = 0.4; // ← This controls the blend
+          if (overlayLayer) {
+            viewer.imageryLayers.raiseToTop(overlayLayer);
+          }
+      }
+    }
+        
+/* ─── Sheet logic ─────────────────────────────────────────────────── */
+    const sheet        = document.getElementById("infoSheet");
+    const sheetContent = document.getElementById("sheetContent");
+    const MAX_RATIO = 0.9;
+    const DEFAULT_RATIO = 0.5;   // 50% VH normal
+    const MIN_RATIO = 0.15;
+    const handle = document.querySelector('.sheet__handle');
+    const closeBtn  = document.getElementById('closeSheet');
+
+    document.getElementById("closeSheet").onclick = hideSheet;
+
+    function showSheet() {
+      // always start in the collapsed (50vh) state
+      sheet.classList.remove("sheet--expanded");
+      sheet.style.height = window.innerHeight * DEFAULT_RATIO + 'px';
+      sheet.classList.add("sheet--visible");
+    }
+
+    function hideSheet() {
+      // close and reset back to half-height
+      sheet.classList.remove("sheet--visible");
+      sheet.classList.remove("sheet--expanded");
+      sheet.style.height = '';
+    }
+
+    function showEntityInfo(entity) {
+      if (!entity) return hideSheet();
+      hideSheet();   // reset any open state
+      const offset = new Cesium.HeadingPitchRange(
+        0, Cesium.Math.toRadians(-90), 900_000
+      );
+      viewer.flyTo(entity, { offset, duration: 2 }).then(() => {
+        const title = entity.name;
+        const blurb = entity.properties?.blurb?.getValue() ?? "";
+        const img   = entity.properties?.img  ?.getValue()   ?? "";
+        sheetContent.innerHTML = `
+          <div class="sheet__img">
+            ${img ? `<img src="${img}" alt="${title}">` : ``}
+          </div>
+          <div class="sheet__text">
+            <h2 style="margin-top:0; text-align:left">${title}</h2>
+            <p>${blurb}</p>
+          </div>
+        `;
+        showSheet();
+      });
+    }
+
+    let   sizeIndex = 1;         // start at DEFAULT_RATIO (index 1 of [MIN,DEF,MAX])
+    let   isDragging = false;
+    let   wasDragged = false;
+    let   startY, startH;
+
+      sheet.addEventListener('pointerdown', e => {
+        isDragging  = true;
+        wasDragged  = false;
+        startY  = e.clientY;
+        startH  = sheet.getBoundingClientRect().height;
+        document.addEventListener('pointermove', onDrag);
+        document.addEventListener('pointerup',   onStop);
+      });
+
+      function onDrag(e) {
+        wasDragged = true;
+        const dy    = e.clientY - startY;
+        let   newH  = startH - dy;
+
+        // clamp between your two limits
+        const maxHpx = window.innerHeight * MAX_RATIO;
+        const minHpx = window.innerHeight * MIN_RATIO;
+        newH = Math.min(Math.max(newH, minHpx), maxHpx);
+
+        // apply the clamped height
+        sheet.style.height = newH + 'px';
+      }
+
+      function onStop() {
+        isDragging = false;
+        document.removeEventListener('pointermove', onDrag);
+        document.removeEventListener('pointerup',   onStop);
+        const currentH = sheet.getBoundingClientRect().height;
+          if (currentH <= window.innerHeight * MIN_RATIO * 1.05) {
+            // small buffer (5%) so it doesn’t mis-fire
+            hideSheet();
+          }
+      }
+
+      sheet.addEventListener('click', e => {
+        // only treat it as a “tap” if you didn’t actually drag
+        if (!wasDragged) {
+          sizeIndex = (sizeIndex + 1) % 3;                  // cycle 0 → 1 → 2 → 0
+          const ratios = [MIN_RATIO, DEFAULT_RATIO, MAX_RATIO];
+          const targetH = window.innerHeight * ratios[sizeIndex];
+          // animate the jump
+          sheet.style.transition = 'height 0.3s ease';
+          sheet.style.height     = targetH + 'px';
+          // clean up the transition after it finishes
+          setTimeout(() => sheet.style.transition = '', 300);
+        }
+      });
+      
+      // 1) helper to collapse then hide
+      function collapseAndHide() {
+        // 1a) animate down to MIN_RATIO vh
+        sheet.style.height = window.innerHeight * MIN_RATIO + 'px';
+        // 1b) after your CSS height-transition (0.2s) runs, actually hide
+        setTimeout(hideSheet, 200);
+      }
+
+      // 2) wire your close button to collapseAndHide
+      closeBtn.removeEventListener('click', hideSheet);
+      closeBtn.addEventListener('click', e => {
+        e.stopPropagation();        // don’t bubble up as an “outside” click
+        collapseAndHide();
+      });
+
+      // 3) wire ANY click outside the sheet to do the same
+      document.addEventListener('click', e => {
+        if (
+          sheet.classList.contains('sheet--visible') &&  // only when open
+          !sheet.contains(e.target)                      // and click is outside
+        ) {
+          collapseAndHide();
+        }
+      });
+
+
+    /* show sheet when a *label* (or any entity) is clicked */
+    const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+    handler.setInputAction(movement => {
+      const picked = viewer.scene.pick(movement.position);
+      const ent    = picked?.id;
+      if (ent?.label) {
+        showEntityInfo(ent);
+      } else {
+        hideSheet();
+      }
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+    /* Esc key closes the panel */
+    window.addEventListener("keydown", e => {
+      if (e.key === "Escape") hideSheet();
+    });
+
+    window.toggleOverlay = toggleOverlay; //call overlay
+
+/*------------------------SEARCHING BAR --------------------------------*/
+    const searchInput   = document.getElementById("searchInput");
+    const searchResults = document.getElementById("searchResults");
+    const names         = Object.keys(entityMap);
+
+    // run on every keystroke
+    searchInput.addEventListener("input", () => {
+      const q = searchInput.value.trim().toLowerCase();
+      const matches = q
+        ? names.filter(n => n.toLowerCase().includes(q))
+        : [];
+
+      // clear old results
+      searchResults.innerHTML = "";
+
+      if (!q) return;                // no dropdown if they haven’t typed
+      if (matches.length === 0) {
+        const no = document.createElement("div");
+        no.className = "no-result";
+        no.textContent = "No results";
+        searchResults.appendChild(no);
+        return;
+      }
+
+      // build a result item for each match
+      matches.forEach(name => {
+        const item = document.createElement("div");
+        item.className = "search-item";
+        item.textContent = name;
+        item.onclick = () => {
+          // take their pick
+          searchInput.value = name;
+          searchResults.innerHTML = "";
+
+          // flyTo + open sheet (reuse your existing handlers)
+          const ent = entityMap[name];
+          viewer.flyTo(ent, {
+            offset: new Cesium.HeadingPitchRange(
+              0, Cesium.Math.toRadians(-90), 900_000
+            ),
+            duration: 2
+          }).then(() => {
+            // you already have code to open the sheet by picking,
+            // so just mimic what happens on click:
+            const title = ent.name;
+            const blurb = ent.properties.blurb.getValue();
+            const img   = ent.properties.img.getValue();
+            sheetContent.innerHTML = `
+              <div class="sheet__img">
+                ${img ? `<img src="${img}" alt="${title}">` : ``}
+              </div>
+              <div class="sheet__text">
+                <h2 style="margin-top:0; text-align:left">${title}</h2>
+                <p>${blurb}</p>
+              </div>
+            `;
+            showSheet();
+          });
+        };
+        searchResults.appendChild(item);
+      });
+    });
+
+
+    handle.addEventListener('click', () => {
+      document.getElementById('infoSheet').classList.toggle('sheet--expanded');
+    });
+
+/*------------------------TOOLTIP--------------------------------------------------------------------------------------*/
+    // 1) grab the tooltip div
+    const tooltip       = document.getElementById('hoverTooltip');
+    let lastHovered   = null;
+    let isTooltipUp   = false;
+    let showTimeout   = null;
+    let hideTimeout   = null;
+    let currentEntityId = null;
+    let   currentId = null;
+
+    // helper to show
+// POSITION & CLAMP + FLIP
+function repositionTooltip(entity) {
+  const worldPos = entity.position.getValue(viewer.clock.currentTime);
+  const winPos   = Cesium.SceneTransforms.wgs84ToWindowCoordinates(viewer.scene, worldPos);
+  const tipW     = tooltip.offsetWidth;
+  const tipH     = tooltip.offsetHeight;
+  const margin   = 8;
+
+  let x = winPos.x - tipW / 2;
+  let y = winPos.y - tipH - margin;
+  if (y < 0) y = winPos.y + margin;
+
+  x = Math.min(Math.max(0, x), window.innerWidth  - tipW);
+  y = Math.min(Math.max(0, y), window.innerHeight - tipH);
+
+  tooltip.style.left = `${x}px`;
+  tooltip.style.top  = `${y}px`;
+}
+
+// SHOW
+function showTooltip(entity) {
+  currentId = entity.id;
+
+  const blurb = entity.properties.blurb.getValue();
+  // take only first 80 chars, add ellipsis if longer
+  const snippet = blurb.length > 80
+    ? blurb.substring(0, 80) + '…'
+    : blurb;
+
+  tooltip.innerHTML = `
+    <h4>${entity.name}</h4>
+    ${entity.properties.img.getValue() 
+       ? `<img src="${entity.properties.img.getValue()}" alt="">` 
+       : ''}
+    <p>${snippet}</p>
+  `;
+
+  tooltip.style.display = 'block';
+  void tooltip.offsetWidth;   // force reflow for Firefox
+  repositionTooltip(entity);
+  tooltip.classList.add('visible');
+}
+
+// HIDE
+function hideTooltip() {
+  if (!tooltip.classList.contains('visible')) return;
+  tooltip.classList.remove('visible');
+  // once fade-out done, pull out of layout
+  tooltip.addEventListener('transitionend', function onEnd(e) {
+    if (e.propertyName === 'opacity' && !tooltip.classList.contains('visible')) {
+      tooltip.style.display = 'none';
+      tooltip.removeEventListener('transitionend', onEnd);
+      currentId = null;
+    }
+  });
+}
+
+// 1) DRIVE FROM Cesium MOUSE_MOVE
+const hoverhandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+hoverhandler.setInputAction(({ endPosition }) => {
+  const picked = viewer.scene.pick(endPosition);
+  const ent    = picked?.id;
+
+  if (ent?.properties?.isPOI) {
+    showTooltip(ent);
+  } else {
+    // only hide if pointer is not over the tooltip itself
+    if (!tooltip.matches(':hover')) {
+      hideTooltip();
+    }
+  }
+}, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+
+// 2) KEEP IT OPEN WHEN YOU’RE ON THE TOOLTIP
+tooltip.addEventListener('mouseenter', () => {
+  // nothing to do – prevents hideTooltip from firing
+});
+
+// 3) HIDE WHEN LEAVING TOOLTIP
+tooltip.addEventListener('mouseleave', () => {
+  hideTooltip();
+});
+
+// 4) ONLY TITLE IS CLICKABLE
+tooltip.addEventListener('click', (e) => {
+  if (e.target.tagName === 'H4' && currentId) {
+    const ent = viewer.entities.getById(currentId);
+    showEntityInfo(ent);
+    hideTooltip();
+  }
+});
+
+  </script>
+
+</body>
+</html>
+
